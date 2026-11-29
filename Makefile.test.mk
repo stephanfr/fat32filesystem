@@ -15,7 +15,8 @@ BAREMETALBASE_DIR ?= ../baremetalbase
 RPIBAREMETALOS_DIR ?= ../../rpibaremetalos
 
 SRC_ROOT := src
-SUPPORT_SRC_ROOT := $(RPIBAREMETALOS_DIR)/src/c
+#  The OS keeps these sources in kernel/src/c, or in src/c in checkouts without a kernel directory
+SUPPORT_SRC_ROOT := $(RPIBAREMETALOS_DIR)/$(if $(wildcard $(RPIBAREMETALOS_DIR)/kernel/src/c),kernel/src/c,src/c)
 CPP_TEST_SRC_ROOT := test/src
 TEST_BUILD_ROOT := test/build
 OBJ_DIR := $(TEST_BUILD_ROOT)
@@ -41,7 +42,7 @@ TEST_BUILD_DIRS := $(sort $(dir $(OBJ)) $(dir $(TEST_OBJ)))
 
 TEST_EXE := $(TEST_OBJ_DIR)/cpputest_main.exe
 
-INCLUDE_DIRS := -Iinclude -I$(RPIBAREMETALOS_DIR)/include -I$(BAREMETALBASE_DIR)/include -I$(MINIMALSTDIO_DIR)/include -I$(MINIMALCLIB_DIR)/include -I$(MINIMALSTDLIB_DIR)/include $(INCLUDE_DIRS) -I$(CPPUTEST_PATH)/include
+INCLUDE_DIRS := -Iinclude -I$(RPIBAREMETALOS_DIR)/kernel/include -I$(RPIBAREMETALOS_DIR)/include -I$(BAREMETALBASE_DIR)/include -I$(MINIMALSTDIO_DIR)/include -I$(MINIMALCLIB_DIR)/include -I$(MINIMALSTDLIB_DIR)/include $(INCLUDE_DIRS) -I$(CPPUTEST_PATH)/include
 LDFLAGS += -L$(MINIMALCLIB_DIR)/lib/$(NATIVE_BUILD_DIR) -L$(MINIMALSTDIO_DIR)/lib/$(NATIVE_BUILD_DIR) -L$(MINIMALSTDLIB_DIR)/lib/$(NATIVE_BUILD_DIR) -L$(CPPUTEST_PATH)/lib
 LDLIBS = -lCppUTest -lCppUTestExt -lminimalclib -lminimalstdio -lminimalstdlib
 
