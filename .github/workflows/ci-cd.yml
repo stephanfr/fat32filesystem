@@ -8,16 +8,15 @@ on:
   workflow_dispatch:
 
 env:
-  MINIMALCLIB_DIR: ${{ github.workspace }}/.ci-deps/minimalclib
-  MINIMALSTDIO_DIR: ${{ github.workspace }}/.ci-deps/minimalstdio
-  MINIMALSTDLIB_DIR: ${{ github.workspace }}/.ci-deps/minimalstdlib
-  BAREMETALBASE_DIR: ${{ github.workspace }}/.ci-deps/baremetalbase
-  RPIBAREMETALOS_DIR: ${{ github.workspace }}/.ci-deps/rpibaremetalos/rpibaremetalos
-  CPPUTEST_PATH: /usr
+  TOOLS: /opt
+  THIRD_PARTY: /opt
+  CPPUTEST_PATH: /opt/cpputest
 
 jobs:
   ci-native-tests:
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/stephanfr/aarch64-bare-metal-toolchain:15.2.rel1
 
     steps:
       - name: Checkout fat32filesystem
@@ -53,10 +52,16 @@ jobs:
           repository: stephanfr/RPIBareMetalOS
           path: .ci-deps/rpibaremetalos
 
-      - name: Install toolchain and test dependencies
+      #  Set here because github.workspace is the host's path, which doesn't exist in the container.
+      - name: Locate dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential gcc g++ make cpputest
+          {
+            echo "MINIMALCLIB_DIR=$GITHUB_WORKSPACE/.ci-deps/minimalclib"
+            echo "MINIMALSTDIO_DIR=$GITHUB_WORKSPACE/.ci-deps/minimalstdio"
+            echo "MINIMALSTDLIB_DIR=$GITHUB_WORKSPACE/.ci-deps/minimalstdlib"
+            echo "BAREMETALBASE_DIR=$GITHUB_WORKSPACE/.ci-deps/baremetalbase"
+            echo "RPIBAREMETALOS_DIR=$GITHUB_WORKSPACE/.ci-deps/rpibaremetalos/rpibaremetalos"
+          } >> "$GITHUB_ENV"
 
       - name: Build dependency libraries
         run: |
@@ -76,6 +81,8 @@ jobs:
 
   cd-artifacts:
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/stephanfr/aarch64-bare-metal-toolchain:15.2.rel1
     needs: ci-native-tests
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
@@ -113,10 +120,16 @@ jobs:
           repository: stephanfr/RPIBareMetalOS
           path: .ci-deps/rpibaremetalos
 
-      - name: Install build dependencies
+      #  Set here because github.workspace is the host's path, which doesn't exist in the container.
+      - name: Locate dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential gcc g++ make
+          {
+            echo "MINIMALCLIB_DIR=$GITHUB_WORKSPACE/.ci-deps/minimalclib"
+            echo "MINIMALSTDIO_DIR=$GITHUB_WORKSPACE/.ci-deps/minimalstdio"
+            echo "MINIMALSTDLIB_DIR=$GITHUB_WORKSPACE/.ci-deps/minimalstdlib"
+            echo "BAREMETALBASE_DIR=$GITHUB_WORKSPACE/.ci-deps/baremetalbase"
+            echo "RPIBAREMETALOS_DIR=$GITHUB_WORKSPACE/.ci-deps/rpibaremetalos/rpibaremetalos"
+          } >> "$GITHUB_ENV"
 
       - name: Build native library artifact
         run: |
