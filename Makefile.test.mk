@@ -15,7 +15,8 @@ BAREMETALBASE_DIR ?= ../baremetalbase
 RPIBAREMETALOS_DIR ?= ../../rpibaremetalos
 
 SRC_ROOT := src
-SUPPORT_SRC_ROOT := $(RPIBAREMETALOS_DIR)/kernel/src/c
+#  The OS keeps these sources in kernel/src/c, or in src/c in checkouts without a kernel directory
+SUPPORT_SRC_ROOT := $(RPIBAREMETALOS_DIR)/$(if $(wildcard $(RPIBAREMETALOS_DIR)/kernel/src/c),kernel/src/c,src/c)
 CPP_TEST_SRC_ROOT := test/src
 TEST_BUILD_ROOT := test/build
 OBJ_DIR := $(TEST_BUILD_ROOT)
