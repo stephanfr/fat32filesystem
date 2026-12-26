@@ -11,6 +11,8 @@
 
 #include "platform/platform_sw_rngs.h"
 
+#include "utility/test_task_mutex.h"
+
 #undef EOF
 #include <stdio.h>
 
@@ -22,6 +24,13 @@ uintptr_t g_test_task_owner_id = 1;
 uintptr_t GetCurrentTaskOwnerId() noexcept
 {
     return g_test_task_owner_id;
+}
+
+TestTaskMutexCalls g_test_task_mutex_calls;
+
+minstd::unique_ptr<filesystems::TaskMutex> filesystems::MakeTaskMutex()
+{
+    return make_dynamic_unique<TestTaskMutex, filesystems::TaskMutex>();
 }
 
 //  Initialize SW RNGs
