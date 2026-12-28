@@ -182,6 +182,12 @@ namespace filesystems::fat32
 
         PointerResult<FilesystemResultCodes, FilesystemDirectory> GetDirectory(const minstd::string &path) override;
 
+        //  Opens the file whose directory entry is at 'entry_location', from an OpenFileIdentity, so one program can take over
+        //      another's open files.  FILE_NOT_FOUND if no file is there now: nothing is created, whatever 'mode' says.  The
+        //      file knows only its 8.3 name, and gives that as its path.
+
+        PointerResult<FilesystemResultCodes, File> OpenFileAt(uint64_t entry_location, FileModes mode);
+
     private:
         const minstd::fixed_string<MAX_FILENAME_LENGTH> volume_label_;
 
