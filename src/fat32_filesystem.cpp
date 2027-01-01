@@ -6,6 +6,8 @@
 
 #include "filesystem/fat32_filesystem.h"
 #include "filesystem/fat32_partition.h"
+#include "filesystem/file_map.h"
+#include "filesystem/file_wrapper.h"
 
 namespace filesystems::fat32
 {
@@ -116,6 +118,51 @@ namespace filesystems::fat32
                                                                                                 resolved->CompactName()));
 
         return Result::Success(minstd::move(directory));
+    }
+
+    PointerResult<FilesystemResultCodes, File> FAT32Filesystem::OpenFileAt(uint64_t entry_location, FileModes mode)
+    {
+        using Result = PointerResult<FilesystemResultCodes, File>;
+
+        LogEntryAndExit("Entering\n");
+
+        minstd::lock_guard guard(lock_);
+
+        const FAT32DirectoryEntryAddress address(FAT32ClusterIndex(static_cast<uint32_t>(entry_location >> 32)), static_cast<uint32_t>(entry_location));
+
+        FAT32DirectoryCluster directory_cluster(Id(), block_io_adapter_, address.Cluster());
+
+        auto entry = directory_cluster.GetClusterEntry(address);
+
+        ReturnOnFailure(entry);
+
+        if (!entry->IsStandardEntry() || (entry->GetType() != FilesystemDirectoryEntryType::FILE))
+        {
+            return Result::Failure(FilesystemResultCodes::FILE_NOT_FOUND);
+        }
+
+        if ((entry->Attributes() & FAT32DirectoryEntryAttributeReadOnly) && (HasFileMode(mode, FileModes::WRITE) || HasFileMode(mode, FileModes::APPEND)))
+        {
+            return Result::Failure(FilesystemResultCodes::FILE_IS_READ_ONLY);
+        }
+
+        minstd::fixed_string<MAX_FILENAME_LENGTH> name;
+
+        entry->Compact8Dot3Filename(name);
+
+        const FilesystemDirectoryEntry directory_entry(Id(), FilesystemDirectoryEntryType::FILE, name, minstd::fixed_string<MAX_FILE_EXTENSION_LENGTH>(),
+                                                       entry->Attributes(), entry->Size(),
+                                                       FAT32DirectoryEntryOpaqueData(address, block_io_adapter_.RootDirectoryCluster(), *entry));
+
+        minstd::unique_ptr<File> file = make_dynamic_unique<FAT32File>(Id(), directory_entry, name, mode, 0, 0);
+
+        auto file_ref = GetFileMap().AddFile(minstd::move(file), FAT32OpenFileIdentity(Id(), address));
+
+        ReturnOnFailure(file_ref);
+
+        minstd::unique_ptr<File> file_wrapper = make_dynamic_unique<FileWrapper>(minstd::move(*file_ref));
+
+        return Result::Success(minstd::move(file_wrapper));
     }
 
     ValueResult<FilesystemResultCodes, FAT32DirectoryCacheEntry> FAT32Filesystem::ResolveDirectory(const FilesystemPath &path)

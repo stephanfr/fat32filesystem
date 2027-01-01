@@ -479,4 +479,126 @@ namespace
         CHECK(contents.size() == 0);
         CHECK_EQUAL(FilesystemResultCodes::SUCCESS, (*writer)->Close());
     }
+
+    uint64_t LocationOf(const File &file)
+    {
+        const auto entry = file.DirectoryEntry();
+
+        CHECK(entry.Successful());
+
+        return FAT32OpenFileIdentity(test_fs.FilesystemUUID(), GetOpaqueData(*entry).directory_entry_address_).entry_location;
+    }
+
+    TEST(FAT32FileTest, AFileReopenedByLocationIsTheSameAfterItsDirectoryIsRenamed)
+    {
+        const uint32_t bytes_per_cluster = test_fs.Adapter().BytesPerCluster();
+
+        auto root = test_fs.RootDirectory();
+        auto directory = root->CreateDirectory(minstd::fixed_string<>("a directory"));
+
+        CHECK(directory.Successful());
+
+        uint64_t location = 0;
+
+        {
+            auto file = (*directory)->OpenFile(minstd::fixed_string<>("a long file name.data"), static_cast<FileModes>(FileModes::CREATE | FileModes::WRITE));
+
+            CHECK(file.Successful());
+
+            minstd::heap_buffer<uint8_t> content(__os_dynamic_heap_resource, bytes_per_cluster + 100);
+
+            FillBuffer(content, 0xAA, bytes_per_cluster + 100);
+            CHECK_EQUAL(FilesystemResultCodes::SUCCESS, (*file)->Write(content));
+
+            location = LocationOf(**file);
+        }
+
+        CHECK_EQUAL(FilesystemResultCodes::SUCCESS, root->RenameDirectory(minstd::fixed_string<>("a directory"), minstd::fixed_string<>("renamed")));
+
+        {
+            auto reopened = test_fs.Filesystem().OpenFileAt(location, FileModes::READ_WRITE);
+
+            CHECK(reopened.Successful());
+            CHECK_EQUAL(bytes_per_cluster + 100, *(*reopened)->Size());
+            CHECK_EQUAL(location, LocationOf(**reopened));
+
+            minstd::heap_buffer<uint8_t> more(__os_dynamic_heap_resource, 50);
+
+            FillBuffer(more, 0xBB, 50);
+            CHECK_EQUAL(FilesystemResultCodes::SUCCESS, (*reopened)->Append(more));
+        }
+
+        auto renamed = test_fs.Filesystem().GetDirectory(minstd::fixed_string<>("/renamed"));
+
+        CHECK(renamed.Successful());
+
+        {
+            auto file = (*renamed)->OpenFile(minstd::fixed_string<>("a long file name.data"), FileModes::READ);
+
+            CHECK(file.Successful());
+            CHECK_EQUAL(bytes_per_cluster + 150, *(*file)->Size());
+
+            minstd::heap_buffer<uint8_t> tail(__os_dynamic_heap_resource, 51);
+
+            CHECK_EQUAL(FilesystemResultCodes::SUCCESS, (*file)->Seek(bytes_per_cluster + 99));
+            CHECK_EQUAL(FilesystemResultCodes::SUCCESS, (*file)->Read(tail));
+            CHECK_EQUAL(0xAA, tail.data()[0]);
+            CHECK_EQUAL(0xBB, tail.data()[1]);
+            CHECK_EQUAL(0xBB, tail.data()[50]);
+        }
+    }
+
+    TEST(FAT32FileTest, AFileReopenedByLocationIsSharedAsIfByName)
+    {
+        auto root = test_fs.RootDirectory();
+        auto writer = root->OpenFile(minstd::fixed_string<>("scratch.dat"), static_cast<FileModes>(FileModes::CREATE | FileModes::WRITE));
+
+        CHECK(writer.Successful());
+
+        const uint64_t location = LocationOf(**writer);
+
+        CHECK_EQUAL(FilesystemResultCodes::FILE_ALREADY_OPENED_EXCLUSIVELY, test_fs.Filesystem().OpenFileAt(location, FileModes::READ).ResultCode());
+
+        (*writer)->Close();
+
+        auto reopened = test_fs.Filesystem().OpenFileAt(location, FileModes::READ_WRITE);
+
+        CHECK(reopened.Successful());
+        CHECK_EQUAL(FilesystemResultCodes::FILE_ALREADY_OPENED_EXCLUSIVELY, root->OpenFile(minstd::fixed_string<>("scratch.dat"), FileModes::READ).ResultCode());
+        CHECK_EQUAL(FilesystemResultCodes::FILE_ALREADY_OPENED_EXCLUSIVELY, root->DeleteFile(minstd::fixed_string<>("scratch.dat")));
+
+        (*reopened)->Close();
+
+        CHECK_EQUAL(FilesystemResultCodes::SUCCESS, root->DeleteFile(minstd::fixed_string<>("scratch.dat")));
+    }
+
+    TEST(FAT32FileTest, NoFileOpensWhereThereIsNone)
+    {
+        auto root = test_fs.RootDirectory();
+        auto file = root->OpenFile(minstd::fixed_string<>("scratch.dat"), static_cast<FileModes>(FileModes::CREATE | FileModes::WRITE));
+
+        CHECK(file.Successful());
+
+        const uint64_t deleted = LocationOf(**file);
+
+        (*file)->Close();
+        CHECK_EQUAL(FilesystemResultCodes::SUCCESS, root->DeleteFile(minstd::fixed_string<>("scratch.dat")));
+
+        //  A deleted file's entry, a directory's own ('.' is the first in it), an index and clusters past the end.
+
+        auto directory = root->CreateDirectory(minstd::fixed_string<>("a directory"));
+
+        CHECK(directory.Successful());
+
+        const FAT32ClusterIndex cluster = static_cast<const FAT32Directory &>(**directory).FirstCluster();
+
+        const uint64_t locations[] = {deleted, static_cast<uint64_t>(static_cast<uint32_t>(cluster)) << 32, deleted | 0xFFFFFFFF, 0, 1ULL << 32, UINT64_MAX};
+
+        for (const uint64_t location : locations)
+        {
+            CHECK_FALSE(test_fs.Filesystem().OpenFileAt(location, static_cast<FileModes>(FileModes::CREATE | FileModes::WRITE)).Successful());
+        }
+
+        CHECK_EQUAL(FilesystemResultCodes::FILE_NOT_FOUND, root->OpenFile(minstd::fixed_string<>("scratch.dat"), FileModes::READ).ResultCode());
+    }
 }
